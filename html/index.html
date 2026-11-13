@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="es" class="disable-border-beam">
+
+<head>
+    <meta charset="utf-8">
+
+    <link href="index.css" rel="stylesheet"></link>
+
+    <script src="https://cdn.jsdelivr.net/npm/vue@2/dist/vue.js"></script>
+    <script src="config.default.js"></script>
+    <script src="config.js"></script>
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400;1,9..40,700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+
+    <!-- Aplicación principal -->
+    <div id="app"></div>
+
+    <!-- Elemento de Audio Pre-cargado para NUI CEF (FiveM) -->
+    <audio id="popSound" src="pop.ogg" preload="auto"></audio>
+
+    <!-- Plantilla principal de la aplicación -->
+    <script type="text/x-template" id="app_template">
+        <div id="app">
+
+            <!-- Ventana del historial del chat -->
+            <div class="chat-window" v-show="showWindow || isWindowDragging || (showSettings && settings.chatPosition === 'custom')">
+                <!-- Tirador de arrastre independiente para la ventana de mensajes (solo visible en configuración LIBRE) -->
+                <div class="window-drag-handle" v-show="showSettings && settings.chatPosition === 'custom'" @mousedown.prevent.stop="startWindowDrag" title="Mantén presionado para mover el historial de mensajes independientemente">
+                    <svg class="expand-icon-hover" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline class="expand-arrow-top-right" points="15 3 21 3 21 9"></polyline>
+                        <polyline class="expand-arrow-bottom-left" points="9 21 3 21 3 15"></polyline>
+                        <line class="expand-line-top-right" x1="21" y1="3" x2="14" y2="10"></line>
+                        <line class="expand-line-bottom-left" x1="3" y1="21" x2="10" y2="14"></line>
+                    </svg>
+                    <span>MOVER HISTORIAL</span>
+                </div>
+
+                <div class="chat-messages" ref="messages">
+                    <message
+                        v-for="(msg, index) in messages"
+                        :args="msg.args"
+                        :msg-style="settings.messageStyle || 'style1'"
+                        :key="index">
+                    </message>
+                </div>
+            </div>
+
+            <!-- Entrada de mensajes y comandos -->
+            <div class="chat-input" v-show="showInput" @mousedown="startInputDrag">
+                <!-- Icono/Tirador de arrastre libre con expand-icon (solo visible en configuración LIBRE) -->
+                <span class="chat-drag-handle" v-show="showSettings && settings.chatPosition === 'custom'" @mousedown.prevent.stop="startInputDrag" title="Mantén presionado para mover la barra de escribir independientemente">
+                    <svg class="expand-icon-hover" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline class="expand-arrow-top-right" points="15 3 21 3 21 9"></polyline>
+                        <polyline class="expand-arrow-bottom-left" points="9 21 3 21 3 15"></polyline>
+                        <line class="expand-line-top-right" x1="21" y1="3" x2="14" y2="10"></line>
+                        <line class="expand-line-bottom-left" x1="3" y1="21" x2="10" y2="14"></line>
+                    </svg>
+                </span>
+
+                <span class="prefix" @mousedown.prevent.stop="startInputDrag">
+                    <svg class="message-circle-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0084ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path class="message-path" pathLength="100" d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"></path>
+                    </svg>
+                </span>
+
+                <textarea
+                    v-model="message"
+                    ref="input"
+                    @keyup.esc="hideInput"
+                    @keydown="keyDown"
+                    @keypress.enter.prevent="send">
+                </textarea>
+
+                <!-- Botón de Enviar Mensaje -->
+                <button class="send-btn" @click.stop.prevent="send" title="Enviar mensaje">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <g class="arrow-group">
+                            <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
+                            <path d="M9 11l-4 4l4 4m-4 -4h11a4 4 0 0 0 0 -8h-1"/>
+                        </g>
+                    </svg>
+                </button>
+
+                <!-- Botón de Ajustes (Engranaje Giratorio) -->
+                <button class="settings-btn" @click.stop.prevent="toggleSettings" title="Personalización">
+                    <svg class="settings-icon gear-icon-hover" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.67" stroke-linecap="square" stroke-miterlimit="10">
+                        <g class="gear-rotator">
+                            <circle class="gear-center" cx="16" cy="16" r="5" />
+                            <path class="gear-body" d="m30,17.5v-3l-3.388-1.355c-.25-.933-.617-1.815-1.089-2.633l1.436-3.351-2.121-2.121-3.351,1.436c-.817-.472-1.7-.838-2.633-1.089l-1.355-3.388h-3l-1.355,3.388c-.933.25-1.815.617-2.633,1.089l-3.351-1.436-2.121,2.121 1.436,3.351c-.472.817-.838,1.7-1.089,2.633l-3.388,1.355v3l3.388,1.355c.25.933.617,1.815,1.089,2.633l-1.436,3.351 2.121,2.121 3.351-1.436c.817.472 1.7.838 2.633,1.089l1.355,3.388h3l1.355-3.388c.933-.25 1.815-.617 2.633-1.089l3.351,1.436 2.121-2.121-1.436-3.351c.472-.817.838-1.7 1.089-2.633l3.388-1.355Z" />
+                        </g>
+                    </svg>
+                </button>
+
+                <!-- Sugerencias de comandos -->
+                <suggestions
+                    ref="suggestions"
+                    :message="message"
+                    :suggestions="suggestions"
+                    @select="onSelectSuggestion">
+                </suggestions>
+            </div>
+
+            <!-- Modal de Personalización Directo -->
+            <div class="p-modal-overlay" v-show="showSettings" @click.self="showSettings = false">
+                <div class="p-modal-card" ref="modalCard" :style="modalCardStyle" @click.stop>
+
+                    <!-- Header de Personalización -->
+                    <div class="p-header">
+                        <div class="p-header-left">
+                            <div class="p-icon-badge">
+                                <svg class="sliders-horizontal-icon-svg" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="21" y1="4" x2="14" y2="4"></line>
+                                    <line x1="10" y1="4" x2="3" y2="4"></line>
+                                    <line class="slider-knob knob-1" x1="14" y1="2" x2="14" y2="6"></line>
+                                    <line x1="21" y1="12" x2="12" y2="12"></line>
+                                    <line x1="8" y1="12" x2="3" y2="12"></line>
+                                    <line class="slider-knob knob-2" x1="8" y1="10" x2="8" y2="14"></line>
+                                    <line x1="21" y1="20" x2="16" y2="20"></line>
+                                    <line x1="12" y1="20" x2="3" y2="20"></line>
+                                    <line class="slider-knob knob-3" x1="16" y1="18" x2="16" y2="22"></line>
+                                </svg>
+                            </div>
+                            <div class="p-header-titles">
+                                <h2 class="p-main-title">PERSONALIZACIÓN</h2>
+                                <span class="p-sub-title">100+ OPCIONES DE TEMA Y ESTILO</span>
+                            </div>
+                        </div>
+
+                        <div class="p-header-right">
+                            <!-- Botón exclusivo de arrastre del menú -->
+                            <button class="p-btn-icon p-btn-expand" title="Mantén presionado para mover el menú por la pantalla" @mousedown.prevent.stop="startDrag">
+                                <svg class="expand-icon-svg" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path class="arrows-br" d="m15 15 6 6" />
+                                    <path class="arrows-tr" d="m15 9 6-6" />
+                                    <path class="corners arrows-br" d="M21 16v5h-5" />
+                                    <path class="corners arrows-tr" d="M21 8V3h-5" />
+                                    <path class="corners arrows-bl" d="M3 16v5h5" />
+                                    <path class="arrows-bl" d="m3 21 6-6" />
+                                    <path class="corners arrows-tl" d="M3 8V3h5" />
+                                    <path class="arrows-tl" d="M9 9 3 3" />
+                                </svg>
+                            </button>
+                            <button class="p-btn-close" @click="showSettings = false" title="Cerrar">
+                                <svg class="x-icon-svg" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                                    <path d="M18 6l-12 12" class="x-line-1" />
+                                    <path d="M6 6l12 12" class="x-line-2" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Botón de Restablecer Todo -->
+                    <div class="p-reset-banner">
+                        <button class="p-btn-reset" @click="resetDefaults">
+                            <svg class="refresh-icon-hover" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                                <path d="M3 3v5h5"></path>
+                                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+                                <path d="M16 16h5v5"></path>
+                            </svg>
+                            <span>RESTABLECER TODO A VALORES DE FÁBRICA</span>
+                        </button>
+                    </div>
+
+                    <!-- Lista de Opciones -->
+                    <div class="p-body-scroll">
+
+                        <!-- 1. BRILLO GLOBAL (SLIDER) -->
+                        <div class="p-option-card">
+                            <span class="p-option-label">BRILLO GLOBAL (SLIDER)</span>
+                            <div class="p-option-control">
+                                <span class="p-val-badge">{{settings.brightness}}%</span>
+                                <input type="range" min="30" max="100" v-model.number="settings.brightness" @input="applySettings" class="p-slider" />
+                            </div>
+                        </div>
+
+                        <!-- 2. IDIOMA -->
+                        <div class="p-option-card">
+                            <span class="p-option-label">IDIOMA</span>
+                            <div class="p-option-control">
+                                <select v-model="settings.language" class="p-select">
+                                    <option value="es">ESPAÑOL (ES)</option>
+                                    <option value="en">ENGLISH (EN)</option>
+                                    <option value="fr">FRANÇAIS (FR)</option>
+                                    <option value="de">DEUTSCH (DE)</option>
+                                    <option value="pt">PORTUGUÊS (PT)</option>
+                                    <option value="it">ITALIANO (IT)</option>
+                                </select>
+                            </div>
+                        </div>
+
+
+
+                        <!-- 5. PALETA DE COLORES (TEMA CHAT) -->
+                        <div class="p-option-card p-color-card" @click="activeColorPicker = activeColorPicker === 'themeColor' ? null : 'themeColor'">
+                            <div class="p-color-card-header">
+                                <span class="p-option-label">PALETA DE COLORES (TEMA CHAT)</span>
+                                <div class="p-color-card-preview">
+                                    <span class="p-color-dot-indicator" :style="{ backgroundColor: settings.themeColor || '#ffffff' }"></span>
+                                    <span class="p-val-badge">{{ (settings.themeColor || '#ffffff').toUpperCase() }}</span>
+                                    <svg class="p-chevron-icon" :class="{ open: activeColorPicker === 'themeColor' }" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                        <polyline points="6 9 12 15 18 9"></polyline>
+                                    </svg>
+                                </div>
+                            </div>
+                            <!-- Paleta de Colores en Rejilla Completa (FOTO 2) -->
+                            <div class="p-color-grid-dropdown" v-show="activeColorPicker === 'themeColor'" @click.stop>
+                                <div class="p-color-grid">
+                                    <div 
+                                        v-for="(c, idx) in paletteGrid" 
+                                        :key="idx" 
+                                        class="p-grid-swatch" 
+                                        :style="{ backgroundColor: c }"
+                                        :class="{ active: (settings.themeColor || '#ffffff').toLowerCase() === c.toLowerCase() }"
+                                        @click="settings.themeColor = c; applySettings()"
+                                        :title="c">
+                                    </div>
+                                </div>
+                                <div class="p-hex-row">
+                                    <span class="p-hex-label">CÓDIGO HEX:</span>
+                                    <input type="text" v-model="settings.themeColor" @input="applySettings" class="p-hex-input" maxlength="7">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 5B. PALETA DE COLORES (ENVIAR Y AJUSTES) -->
+                        <div class="p-option-card p-color-card" @click="activeColorPicker = activeColorPicker === 'sendBtnColor' ? null : 'sendBtnColor'">
+                            <div class="p-color-card-header">
+                                <span class="p-option-label">PALETA DE COLORES (ENVIAR Y AJUSTES)</span>
+                                <div class="p-color-card-preview">
+                                    <span class="p-color-dot-indicator" :style="{ backgroundColor: settings.sendBtnColor || '#878787' }"></span>
+                                    <span class="p-val-badge">{{ (settings.sendBtnColor || '#878787').toUpperCase() }}</span>
+                                    <svg class="p-chevron-icon" :class="{ open: activeColorPicker === 'sendBtnColor' }" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                        <polyline points="6 9 12 15 18 9"></polyline>
+                                    </svg>
+                                </div>
+                            </div>
+                            <!-- Paleta de Colores en Rejilla Completa (FOTO 2) -->
+                            <div class="p-color-grid-dropdown" v-show="activeColorPicker === 'sendBtnColor'" @click.stop>
+                                <div class="p-color-grid">
+                                    <div 
+                                        v-for="(c, idx) in paletteGrid" 
+                                        :key="idx" 
+                                        class="p-grid-swatch" 
+                                        :style="{ backgroundColor: c }"
+                                        :class="{ active: (settings.sendBtnColor || '#878787').toLowerCase() === c.toLowerCase() }"
+                                        @click="settings.sendBtnColor = c; applySettings()"
+                                        :title="c">
+                                    </div>
+                                </div>
+                                <div class="p-hex-row">
+                                    <span class="p-hex-label">CÓDIGO HEX:</span>
+                                    <input type="text" v-model="settings.sendBtnColor" @input="applySettings" class="p-hex-input" maxlength="7">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 6. TRANSPARENCIA FONDO DE MENSAJES (FOTO 2) -->
+                        <div class="p-option-card">
+                            <span class="p-option-label">TRANSPARENCIA FONDO MENSAJES</span>
+                            <div class="p-option-control">
+                                <span class="p-val-badge">{{ settings.msgBgOpacity !== undefined ? settings.msgBgOpacity : 71 }}%</span>
+                                <input type="range" min="0" max="100" v-model.number="settings.msgBgOpacity" @input="applySettings" class="p-slider">
+                            </div>
+                        </div>
+
+                        <!-- 6B. ESTILO DE CHAT / MENSAJES -->
+                        <div class="p-option-card">
+                            <span class="p-option-label">ESTILO DE CHAT</span>
+                            <div class="p-pill-group">
+                                <button :class="{ active: (settings.messageStyle || 'style1') === 'style1' }" @click="settings.messageStyle = 'style1'; applySettings(true)" title="Estilo 1: Con etiquetas y badges">
+                                    <span class="p-pill-icon">#</span>
+                                    <span>ESTILO 1 (BADGES)</span>
+                                </button>
+                                <button :class="{ active: settings.messageStyle === 'style2' }" @click="settings.messageStyle = 'style2'; applySettings(true)" title="Estilo 2: Con borde de color y texto limpio (Como foto)">
+                                    <span class="p-pill-icon font-bold">|</span>
+                                    <span>ESTILO 2 (LÍNEAS)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 6C. BORDES ANIMADOS (ACTIVAR / DESACTIVAR) -->
+                        <div class="p-option-card">
+                            <span class="p-option-label">BORDES ANIMADOS</span>
+                            <div class="p-pill-group">
+                                <button :class="{ active: settings.animatedBorders !== false }" @click="settings.animatedBorders = true; applySettings(true)" title="Activar haz de luz animado en los bordes">
+                                    <span class="p-pill-icon">⚡</span>
+                                    <span>ACTIVADO</span>
+                                </button>
+                                <button :class="{ active: settings.animatedBorders === false }" @click="settings.animatedBorders = false; applySettings(true)" title="Desactivar animación de bordes y usar bordes estáticos">
+                                    <span class="p-pill-icon">✕</span>
+                                    <span>DESACTIVADO</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 7. ESTILO DE FUENTE CHAT -->
+                        <div class="p-option-card">
+                            <span class="p-option-label">ESTILO DE FUENTE</span>
+                            <div class="p-pill-group">
+                                <button :class="{ active: settings.fontStyleType === 'normal' }" @click="settings.fontStyleType = 'normal'; applySettings(true)">
+                                    <span class="p-pill-icon">Aa</span>
+                                    <span>NORMAL</span>
+                                </button>
+                                <button :class="{ active: (settings.fontStyleType || 'bold') === 'bold' }" @click="settings.fontStyleType = 'bold'; applySettings(true)">
+                                    <span class="p-pill-icon font-bold">B</span>
+                                    <span>NEGRITA</span>
+                                </button>
+                                <button :class="{ active: settings.fontStyleType === 'italic' }" @click="settings.fontStyleType = 'italic'; applySettings(true)">
+                                    <span class="p-pill-icon font-italic">I</span>
+                                    <span>CURSIVA</span>
+                                </button>
+                                <button :class="{ active: settings.fontStyleType === 'bold_italic' }" @click="settings.fontStyleType = 'bold_italic'; applySettings(true)">
+                                    <span class="p-pill-icon font-bold-italic">BI</span>
+                                    <span>MIXTA</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 8. TAMAÑO DEL CHAT (Stack-3 Icon Shadcn / ItsHover) -->
+                        <div class="p-option-card">
+                            <span class="p-option-label">TAMAÑO CHAT</span>
+                            <div class="p-pill-group">
+                                <button :class="{ active: settings.chatScale === 'small' }" @click="settings.chatScale = 'small'; applySettings(true)" title="Tamaño pequeño">
+                                    <svg class="p-pill-svg stack-icon-svg" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path class="stack-layer-1" d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                                    </svg>
+                                    <span>PEQUEÑO</span>
+                                </button>
+                                <button :class="{ active: (settings.chatScale || 'normal') === 'normal' }" @click="settings.chatScale = 'normal'; applySettings(true)" title="Tamaño estándar">
+                                    <svg class="p-pill-svg stack-icon-svg" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path class="stack-layer-1" d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                                        <path class="stack-layer-2" d="m2 12 10 5 10-5"></path>
+                                    </svg>
+                                    <span>ESTÁNDAR</span>
+                                </button>
+                                <button :class="{ active: settings.chatScale === 'large' }" @click="settings.chatScale = 'large'; applySettings(true)" title="Tamaño grande (Stack-3)">
+                                    <svg class="p-pill-svg stack-icon-svg" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path class="stack-layer-1" d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                                        <path class="stack-layer-2" d="m2 12 10 5 10-5"></path>
+                                        <path class="stack-layer-3" d="m2 17 10 5 10-5"></path>
+                                    </svg>
+                                    <span>GRANDE</span>
+                                </button>
+                                <button :class="{ active: settings.chatScale === 'xlarge' }" @click="settings.chatScale = 'xlarge'; applySettings(true)" title="Tamaño máximo">
+                                    <svg class="p-pill-svg stack-icon-svg" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                                        <path class="stack-layer-1" d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                                        <path class="stack-layer-2" d="m2 12 10 5 10-5"></path>
+                                        <path class="stack-layer-3" d="m2 17 10 5 10-5"></path>
+                                    </svg>
+                                    <span>XLARGE</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 9. POSICIÓN DEL CHAT -->
+                        <div class="p-option-card">
+                            <span class="p-option-label">POSICIÓN CHAT</span>
+                            <div class="p-pill-group">
+                                <button :class="{ active: (settings.chatPosition || 'top_left') === 'top_left' }" @click="settings.chatPosition = 'top_left'; applySettings(true)">
+                                    <svg class="p-pill-svg" xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                                    <span>ARRIBA</span>
+                                </button>
+                                <button :class="{ active: settings.chatPosition === 'mid_left' }" @click="settings.chatPosition = 'mid_left'; applySettings(true)">
+                                    <svg class="p-pill-svg" xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/></svg>
+                                    <span>CENTRO</span>
+                                </button>
+                                <button :class="{ active: settings.chatPosition === 'bottom_left' }" @click="settings.chatPosition = 'bottom_left'; applySettings(true)">
+                                    <svg class="p-pill-svg" xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+                                    <span>ABAJO</span>
+                                </button>
+                                <button :class="{ active: settings.chatPosition === 'custom' }" @click="enableCustomMoveMode" title="Mover libremente el chat por la pantalla" class="p-btn-expand-pos">
+                                    <svg class="expand-icon-hover" xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 3px;">
+                                        <polyline class="expand-arrow-top-right" points="15 3 21 3 21 9"></polyline>
+                                        <polyline class="expand-arrow-bottom-left" points="9 21 3 21 3 15"></polyline>
+                                        <line class="expand-line-top-right" x1="21" y1="3" x2="14" y2="10"></line>
+                                        <line class="expand-line-bottom-left" x1="3" y1="21" x2="10" y2="14"></line>
+                                    </svg>
+                                    <span>LIBRE</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 10. PERFILES DE CONFIGURACIÓN (MÁX 5) -->
+                        <div class="p-option-card p-profiles-card">
+                            <span class="p-option-label">PERFIL (MÁX 5)</span>
+                            <div class="p-profile-controls">
+                                <select v-model.number="selectedProfileSlot" class="p-select p-select-profile" @change="loadProfile(selectedProfileSlot)">
+                                    <option v-for="slot in 5" :key="slot" :value="slot">
+                                        {{ (profiles[slot] && profiles[slot].name) ? profiles[slot].name.toUpperCase() : ('PERFIL ' + slot) }} {{ profiles[slot] ? '✓' : '' }}
+                                    </option>
+                                </select>
+                                <button class="p-btn-profile-save" @click="saveProfile(selectedProfileSlot)" title="Guardar configuración actual en este perfil">
+                                    <svg class="bookmark-icon-hover" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;">
+                                        <path class="bookmark-ribbon" d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+                                    </svg>
+                                    <span>GUARDAR</span>
+                                </button>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- Footer del Modal -->
+                    <div class="p-footer">
+                        <button class="p-btn-save" @click="saveSettings">GUARDAR PREFERENCIAS</button>
+                    </div>
+
+                </div>
+            </div>
+
+        </div>
+    </script>
+
+    <!-- Plantilla de cada mensaje -->
+    <script type="text/x-template" id="message_template">
+        <div class="msg">
+            <div v-html="textEscaped"></div>
+        </div>
+    </script>
+
+    <!-- Plantilla de sugerencias -->
+    <script type="text/x-template" id="suggestions_template">
+        <div
+            class="suggestions-wrap"
+            v-show="currentSuggestions.length > 0">
+
+            <ul class="suggestions">
+                <li
+                    class="suggestion"
+                    v-for="(s, i) in currentSuggestions"
+                    :key="i"
+                    @mousedown.prevent.stop="selectSuggestion(s)"
+                    @click.stop="selectSuggestion(s)">
+
+                    <p>
+                        <span class="sug-bar">|</span>
+                        <span class="sug-name shimmer-text" :class="getVariantClass(s.name)">
+                            {{s.name}}
+                        </span>
+
+                        <span
+                            class="sug-help shimmer-text shimmer-subtle"
+                            v-if="s.help">
+                            {{s.help}}
+                        </span>
+
+                        <span
+                            class="sug-param"
+                            v-for="(p, pIdx) in (s.params || [])"
+                            :key="pIdx"
+                            :title="p.help || ''">
+                            [{{p.name}}]
+                        </span>
+                    </p>
+
+                </li>
+            </ul>
+        </div>
+    </script>
+
+    <!-- Componentes de Vue -->
+    <script src="./Suggestions.js"></script>
+    <script src="./Message.js"></script>
+    <script src="./Settings.js"></script>
+    <script src="./ColorWheel.js"></script>
+    <script src="./App.js"></script>
+
+    <!-- Inicialización de la aplicación -->
+    <script>
+        window.post = (url, data) => {
+            var request = new XMLHttpRequest();
+
+            request.open('POST', url, true);
+            request.setRequestHeader(
+                'Content-Type',
+                'application/json; charset=UTF-8'
+            );
+
+            request.send(data);
+        };
+
+        new Vue({
+            el: '#app',
+            render: h => h(APP)
+        });
+    </script>
+
+</body>
+
+</html>
